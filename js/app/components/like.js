@@ -1,151 +1,161 @@
-import { dto } from '../../connection/dto.js';
-import { storage } from '../../common/storage.js';
-import { session } from '../../common/session.js';
-import { tapTapAnimation } from '../../libs/confetti.js';
-import { request, HTTP_PATCH, HTTP_POST, HTTP_STATUS_CREATED } from '../../connection/request.js';
+import { dto } from "../../connection/dto.js";
+import { storage } from "../../common/storage.js";
+import { session } from "../../common/session.js";
+import { tapTapAnimation } from "../../libs/confetti.js";
+import {
+  request,
+  HTTP_PATCH,
+  HTTP_POST,
+  HTTP_STATUS_CREATED,
+} from "../../connection/request.js";
 
 export const like = (() => {
+  /**
+   * @type {ReturnType<typeof storage>|null}
+   */
+  let likes = null;
 
-    /**
-     * @type {ReturnType<typeof storage>|null}
-     */
-    let likes = null;
+  /**
+   * @type {Map<string, AbortController>|null}
+   */
+  let listeners = null;
 
-    /**
-     * @type {Map<string, AbortController>|null}
-     */
-    let listeners = null;
+  /**
+   * @param {HTMLButtonElement} button
+   * @returns {Promise<void>}
+   */
+  const love = async (button) => {
+    const info = button.firstElementChild;
+    const heart = button.lastElementChild;
 
-    /**
-     * @param {HTMLButtonElement} button
-     * @returns {Promise<void>}
-     */
-    const love = async (button) => {
+    const id = button.getAttribute("data-uuid");
+    const count = parseInt(info.getAttribute("data-count-like"));
 
-        const info = button.firstElementChild;
-        const heart = button.lastElementChild;
+    button.disabled = true;
 
-        const id = button.getAttribute('data-uuid');
-        const count = parseInt(info.getAttribute('data-count-like'));
+    if (navigator.vibrate) {
+      navigator.vibrate(100);
+    }
 
-        button.disabled = true;
+    if (likes.has(id)) {
+      await request(HTTP_PATCH, "/api/comment/" + likes.get(id))
+        .token(session.getToken())
+        .send(dto.statusResponse)
+        .then((res) => {
+          if (res.data.status) {
+            likes.unset(id);
 
-        if (navigator.vibrate) {
-            navigator.vibrate(100);
-        }
+            heart.classList.remove("fa-solid", "text-danger");
+            heart.classList.add("fa-regular");
 
-        if (likes.has(id)) {
-            await request(HTTP_PATCH, '/api/comment/' + likes.get(id))
-                .token(session.getToken())
-                .send(dto.statusResponse)
-                .then((res) => {
-                    if (res.data.status) {
-                        likes.unset(id);
+            info.setAttribute("data-count-like", String(count - 1));
+          }
+        })
+        .finally(() => {
+          info.innerText = info.getAttribute("data-count-like");
+          button.disabled = false;
+        });
+    } else {
+      await request(HTTP_POST, "/api/comment/" + id)
+        .token(session.getToken())
+        .send(dto.uuidResponse)
+        .then((res) => {
+          if (res.code === HTTP_STATUS_CREATED) {
+            likes.set(id, res.data.uuid);
 
-                        heart.classList.remove('fa-solid', 'text-danger');
-                        heart.classList.add('fa-regular');
+            heart.classList.remove("fa-regular");
+            heart.classList.add("fa-solid", "text-danger");
 
-                        info.setAttribute('data-count-like', String(count - 1));
-                    }
-                })
-                .finally(() => {
-                    info.innerText = info.getAttribute('data-count-like');
-                    button.disabled = false;
-                });
-        } else {
-            await request(HTTP_POST, '/api/comment/' + id)
-                .token(session.getToken())
-                .send(dto.uuidResponse)
-                .then((res) => {
-                    if (res.code === HTTP_STATUS_CREATED) {
-                        likes.set(id, res.data.uuid);
+            info.setAttribute("data-count-like", String(count + 1));
+          }
+        })
+        .finally(() => {
+          info.innerText = info.getAttribute("data-count-like");
+          button.disabled = false;
+        });
+    }
+  };
 
-                        heart.classList.remove('fa-regular');
-                        heart.classList.add('fa-solid', 'text-danger');
+  /**
+   * @param {string} uuid
+   * @returns {HTMLElement|null}
+   */
+  const getButtonLike = (uuid) => {
+    return document.querySelector(
+      `button[onclick="undangan.comment.like.love(this)"][data-uuid="${uuid}"]`,
+    );
+  };
 
-                        info.setAttribute('data-count-like', String(count + 1));
-                    }
-                })
-                .finally(() => {
-                    info.innerText = info.getAttribute('data-count-like');
-                    button.disabled = false;
-                });
-        }
-    };
+  /**
+   * @param {HTMLElement} div
+   * @returns {Promise<void>}
+   */
+  const tapTap = async (div) => {
+    if (!navigator.onLine) {
+      return;
+    }
 
-    /**
-     * @param {string} uuid
-     * @returns {HTMLElement|null}
-     */
-    const getButtonLike = (uuid) => {
-        return document.querySelector(`button[onclick="undangan.comment.like.love(this)"][data-uuid="${uuid}"]`);
-    };
+    const currentTime = Date.now();
+    const tapLength = currentTime - parseInt(div.getAttribute("data-tapTime"));
+    const uuid = div.id.replace("body-content-", "");
 
-    /**
-     * @param {HTMLElement} div
-     * @returns {Promise<void>}
-     */
-    const tapTap = async (div) => {
-        if (!navigator.onLine) {
-            return;
-        }
+    const isTapTap = tapLength < 300 && tapLength > 0;
+    const notLiked =
+      !likes.has(uuid) && div.getAttribute("data-liked") !== "true";
 
-        const currentTime = Date.now();
-        const tapLength = currentTime - parseInt(div.getAttribute('data-tapTime'));
-        const uuid = div.id.replace('body-content-', '');
+    if (isTapTap && notLiked) {
+      tapTapAnimation(div);
 
-        const isTapTap = tapLength < 300 && tapLength > 0;
-        const notLiked = !likes.has(uuid) && div.getAttribute('data-liked') !== 'true';
+      div.setAttribute("data-liked", "true");
+      await love(getButtonLike(uuid));
+      div.setAttribute("data-liked", "false");
+    }
 
-        if (isTapTap && notLiked) {
-            tapTapAnimation(div);
+    div.setAttribute("data-tapTime", String(currentTime));
+  };
 
-            div.setAttribute('data-liked', 'true');
-            await love(getButtonLike(uuid));
-            div.setAttribute('data-liked', 'false');
-        }
+  /**
+   * @param {string} uuid
+   * @returns {void}
+   */
+  const addListener = (uuid) => {
+    const ac = new AbortController();
 
-        div.setAttribute('data-tapTime', String(currentTime));
-    };
+    const bodyLike = document.getElementById(`body-content-${uuid}`);
+    if (bodyLike) {
+      bodyLike.addEventListener("touchend", () => tapTap(bodyLike), {
+        signal: ac.signal,
+      });
+    }
 
-    /**
-     * @param {string} uuid
-     * @returns {void}
-     */
-    const addListener = (uuid) => {
-        const ac = new AbortController();
+    listeners.set(uuid, ac);
+  };
 
-        const bodyLike = document.getElementById(`body-content-${uuid}`);
-        bodyLike.addEventListener('touchend', () => tapTap(bodyLike), { signal: ac.signal });
+  /**
+   * @param {string} uuid
+   * @returns {void}
+   */
+  const removeListener = (uuid) => {
+    const ac = listeners.get(uuid);
+    if (ac) {
+      ac.abort();
+      listeners.delete(uuid);
+    }
+  };
 
-        listeners.set(uuid, ac);
-    };
+  /**
+   * @returns {void}
+   */
+  const init = () => {
+    listeners = new Map();
+    likes = storage("likes");
+  };
 
-    /**
-     * @param {string} uuid
-     * @returns {void}
-     */
-    const removeListener = (uuid) => {
-        const ac = listeners.get(uuid);
-        if (ac) {
-            ac.abort();
-            listeners.delete(uuid);
-        }
-    };
-
-    /**
-     * @returns {void}
-     */
-    const init = () => {
-        listeners = new Map();
-        likes = storage('likes');
-    };
-
-    return {
-        init,
-        love,
-        getButtonLike,
-        addListener,
-        removeListener,
-    };
+  return {
+    init,
+    love,
+    getButtonLike,
+    addListener,
+    removeListener,
+  };
 })();
